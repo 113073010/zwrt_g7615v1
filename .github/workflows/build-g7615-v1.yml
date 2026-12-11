@@ -75,7 +75,7 @@ jobs:
       - name: Configure G7615 V1
         working-directory: zwrt
         run: |
-          git apply ../patches/g7615-v1-images.patch
+          # UPSTREAM-BUMP: upstream master already ships IMAGES := sysupgrade.bin for zte_g7615
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
