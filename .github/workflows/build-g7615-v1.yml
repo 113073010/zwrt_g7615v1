@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
-      ZWRT_COMMIT: 4c7ede70ee961d6922a77512deb83d6d262c13a4
+      ZWRT_COMMIT: 7e5ef9ddf22a8ab1bd05dc63e9b042f67e4aef3a
       WIFI_DRIVER: ${{ inputs.wifi_driver }}
       # Host tools and the cross-compiler are shared by both Wi-Fi variants.
       TOOLCHAIN_PATHS: |
