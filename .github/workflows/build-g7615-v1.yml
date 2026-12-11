@@ -93,7 +93,7 @@ jobs:
               exit 1
               ;;
           esac
-          wifi_packages+=(zte-mtwifi-support)
+          # UPSTREAM-BUMP: zte-mtwifi-support was renamed to zte-wlan-caldata and is already in DEVICE_PACKAGES
 
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
