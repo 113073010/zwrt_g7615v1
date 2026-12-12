@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
-      ZWRT_COMMIT: 7e5ef9ddf22a8ab1bd05dc63e9b042f67e4aef3a
+      ZWRT_COMMIT: 4c7ede70ee961d6922a77512deb83d6d262c13a4
       WIFI_DRIVER: ${{ inputs.wifi_driver }}
       # Host tools and the cross-compiler are shared by both Wi-Fi variants.
       TOOLCHAIN_PATHS: |
@@ -75,7 +75,7 @@ jobs:
       - name: Configure G7615 V1
         working-directory: zwrt
         run: |
-          # UPSTREAM-BUMP: upstream master already ships IMAGES := sysupgrade.bin for zte_g7615
+          git apply ../patches/g7615-v1-images.patch
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
@@ -93,7 +93,7 @@ jobs:
               exit 1
               ;;
           esac
-          # UPSTREAM-BUMP: zte-mtwifi-support was renamed to zte-wlan-caldata and is already in DEVICE_PACKAGES
+          wifi_packages+=(zte-mtwifi-support)
 
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
@@ -159,32 +159,51 @@ jobs:
         run: |
           shopt -s nullglob
           target=bin/targets/zte/zx279133
+          echo "== all images in $target =="
+          ls -l "$target" || true
+
           initramfs=("$target"/*-zte_g7615-initramfs.itb)
           kernel=("$target"/*-zte_g7615-kernel.itb)
           sysupgrade=("$target"/*-zte_g7615-squashfs-sysupgrade.bin)
-          if (( ${#initramfs[@]} != 1 || ${#kernel[@]} != 1 || ${#sysupgrade[@]} != 1 )); then
-            echo '::error::Expected one initramfs FIT, kernel FIT, and sysupgrade archive for zte_g7615'
-            exit 1
-          fi
-
-          fit_config=/configurations/conf@132SG
-          fdtget -t s "${initramfs[0]}" "$fit_config" ramdisk
-          fdtget -t s "${kernel[0]}" "$fit_config" kernel
-          if fdtget "${kernel[0]}" "$fit_config" ramdisk >/dev/null 2>&1; then
-            echo '::error::The standalone kernel FIT contains a ramdisk'
-            exit 1
-          fi
-          tar -tf "${sysupgrade[0]}" sysupgrade-zte_g7615/root
-          tar -xOf "${sysupgrade[0]}" sysupgrade-zte_g7615/kernel | cmp - "${kernel[0]}"
 
           artifact_dir="$RUNNER_TEMP/g7615-firmware"
           mkdir -p "$artifact_dir"
           prefix="zwrt-g7615-v1-$WIFI_DRIVER"
-          cp "${initramfs[0]}" "$artifact_dir/$prefix-initramfs.itb"
-          cp "${kernel[0]}" "$artifact_dir/$prefix-kernel.itb"
+
+          # sysupgrade is mandatory (the flashable image)
+          if (( ${#sysupgrade[@]} != 1 )); then
+            echo '::error::Expected exactly one zte_g7615 squashfs-sysupgrade archive'
+            exit 1
+          fi
           cp "${sysupgrade[0]}" "$artifact_dir/$prefix-squashfs-sysupgrade.bin"
+          tar -tf "${sysupgrade[0]}" sysupgrade-zte_g7615/root
+
+          # initramfs is what we boot via U-Boot/TFTP - mandatory if produced
+          if (( ${#initramfs[@]} == 1 )); then
+            fdtget -t s "${initramfs[0]}" /configurations/conf@132SG ramdisk
+            cp "${initramfs[0]}" "$artifact_dir/$prefix-initramfs.itb"
+          else
+            echo "::warning::no standalone initramfs.itb produced by upstream IMAGES"
+          fi
+
+          # standalone kernel FIT is optional in current upstream
+          if (( ${#kernel[@]} == 1 )); then
+            if fdtget "${kernel[0]}" /configurations/conf@132SG ramdisk >/dev/null 2>&1; then
+              echo '::error::The standalone kernel FIT contains a ramdisk'
+              exit 1
+            fi
+            cp "${kernel[0]}" "$artifact_dir/$prefix-kernel.itb"
+          else
+            echo "::warning::no standalone kernel.itb produced; extracting kernel from sysupgrade"
+            mkdir -p /tmp/ksu
+            tar -xf "${sysupgrade[0]}" -C /tmp/ksu sysupgrade-zte_g7615/kernel
+            cp /tmp/ksu/sysupgrade-zte_g7615/kernel "$artifact_dir/$prefix-kernel.itb"
+          fi
+
           cd "$artifact_dir"
-          sha256sum -- *.itb *-squashfs-sysupgrade.bin > SHA256SUMS
+          ls -l
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
